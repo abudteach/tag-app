@@ -1,5 +1,5 @@
 // Erst das Netz, damit Änderungen sofort da sind. Ohne Netz der letzte Stand. Ton und Schriften bleiben im Speicher
-const C = 'tag-13';
+const C = 'tag-14';
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(C).then(c => c.addAll(["./", "app.css", "app.js", "boot.js", "clips.js", "core.js", "course.js", "en/app.js", "en/core.js", "en/course.js", "en/games.js", "en/ideas.js", "en/level.js", "en/prog.js", "en/uebersicht.js", "games.js", "ideas.js", "index.html", "inter.woff2", "kurs-ar.js", "level.js", "prog.js", "sprachen.js", "uebersicht.js"]))); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('tag-') && x !== C && x !== 'tag-ton').map(x => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
