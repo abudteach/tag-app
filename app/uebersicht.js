@@ -117,3 +117,56 @@ function sTodoStat(id) {
   ${alle.length >= 21 && q.ja ? `<section><h3>Nach Wochentag</h3><div class="wt">${wt.map((v, i) => `<div><i><u class="${i === stark ? 'top' : ''}" style="height:${v * 100}%"></u></i><span>${WD[i]}</span></div>`).join('')}</div><p class="soft small">Am zuverlässigsten bist du am ${say(plus('2026-01-05', stark), { weekday: 'long' })}.</p></section>` : ''}
   <button class="btn two-tone" data-act="todo" data-id="${esc(id)}">To-do ändern</button>`;
 }
+
+/* Wochenrückblick: sieben ganze Tage, was gut lief und worauf es nächste Woche ankommt.
+   Er kommt von selbst nach je sieben Tagen und lässt sich auf „Heute“ jederzeit öffnen. */
+const gestern = () => plus(today(), -1);
+function woche(ende = gestern()) {
+  const a = anfang(), voll = range(ende, 7), tage = a ? voll.filter(d => d >= a) : [], vor = range(plus(ende, -7), 7), davor = a && a <= vor[0] ? vor : [];
+  const avg = l => Math.round(l.reduce((s, d) => s + score(d), 0) / (l.length || 1) * 100), p = avg(tage);
+  return { voll, tage, davor, p, diff: davor.length ? p - avg(davor) : null, besser: tage.length > 1 ? veraendert(tage, davor) : [] };
+}
+// Was an diesen Tagen auf dem Plan stand und wie oft es ganz geschafft wurde
+function bilanz(tage) {
+  const m = new Map();
+  for (const d of tage) { const x = day(d), l = Array.isArray(x.u) ? x.u : defs(d), u = units(d); l.forEach((t, i) => { const [k, a, b] = String(t).split(':'), id = k === 't' || k === 'a' || k === 'p' ? k + ':' + a : k, o = m.get(id) || { k, a, von: 0, ja: 0, aus: [], sum: 0, ziel: 0 }; o.von++; if (u[i]?.p >= 1) o.ja++; else o.aus.push(d); if (k === 'a') { o.sum += val(d, a); o.ziel = +b; } m.set(id, o); }); }
+  return [...m.values()].map(o => ({ ...o, n: { t: () => item(o.a)?.t, a: () => item(o.a)?.n, p: () => progOf(o.a)?.t, g: () => 'Gym', s: () => 'Schlaf', d: () => 'Denken' }[o.k]?.() || '' })).filter(o => o.n && !(o.k === 'a' && item(o.a)?.k !== 'area'));
+}
+// Ein Tipp, der zu dem passt, was gefehlt hat
+function tipp(o) {
+  const t = item(o.a), wochenende = o.aus.length > 1 && o.aus.every(d => wday(d) > 4);
+  if (o.k === 't') return wochenende ? 'Es fiel nur am Wochenende aus. Gib ihm dort eine feste Uhrzeit, am besten gleich am Morgen.' : !t.cue ? 'Häng es an etwas, das du sowieso tust, zum Beispiel an das Zähneputzen. Trag dafür ein, wann und wo.' : !t.mini ? 'Leg eine kleinste Version fest, die auch an schlechten Tagen klappt. Hauptsache, die Kette reißt nicht.' : !t.top ? 'Setz es an die erste Stelle und erledige es, bevor der Tag dazwischenkommt.' : 'Mach es halb so groß, bis es sieben Tage am Stück klappt. Danach steigerst du dich.';
+  if (o.k === 'a' && o.sum / o.von < o.ziel * .4) return `Im Schnitt waren es ${nf(o.sum / o.von, 0)} von ${nf(o.ziel)}. Setz das Ziel für eine Woche niedriger und heb es an, sobald es sitzt.`;
+  if (o.k === 'a') return { lesen: 'Leg das Buch aufs Kopfkissen. Zehn Minuten vor dem Einschlafen reichen oft schon.', arabisch: 'Mach die Lektion gleich morgens, bevor dich das Handy ablenkt.', schritte: 'Geh nach dem Essen zehn Minuten raus. Das sind schon rund 1.000 Schritte.' }[t.role] || 'Nimm dir dafür jeden Tag dieselbe Zeit. Was einen festen Platz hat, fällt seltener aus.';
+  if (o.k === 'g') return 'Pack die Tasche am Abend vorher und behandle das Training wie einen Termin.';
+  if (o.k === 's') return 'Stell dir abends einen Wecker zum Schlafengehen und leg das Handy ab dann weg.';
+  if (o.k === 'd') return 'Eine Runde dauert nur wenige Minuten. Spiel sie, wenn du ohnehin wartest.';
+  return 'Lies den Schritt schon morgens. Dann findest du tagsüber leichter den richtigen Moment.';
+}
+const zeitVon = l => `${say(l[0], { day: 'numeric', month: 'long' })} bis ${say(l.at(-1), { day: 'numeric', month: 'long' })}`;
+function sWoche(ende) {
+  const w = woche(ende || gestern()), { p, diff } = w, b = bilanz(w.tage), f = anfang();
+  const kopf = p >= 100 ? 'Yo, 100 % geschafft!' : p >= 80 ? 'Stark, das war deine Woche' : p >= 50 ? 'Gute Woche, da geht noch was' : p > 0 ? 'Der Anfang ist gemacht' : 'Neue Woche, neuer Start';
+  const satz = diff >= 3 ? `Das sind ${diff} Punkte mehr als in der Woche davor.` : p >= 100 ? 'Alles erledigt, jeden einzelnen Tag. Genau so entsteht etwas Großes.' : p >= 80 ? 'Du hast fast alles geschafft, was du dir vorgenommen hast. Halt das Tempo.' : p >= 50 ? 'Mehr als die Hälfte steht. Mit einer kleinen Änderung wird daraus richtig viel.' : p > 0 ? 'Nimm dir für die nächsten Tage weniger vor und zieh das jeden Tag durch.' : 'Such dir eine einzige Sache aus und schaff sie heute. Mehr braucht es nicht.';
+  const gut = [...b.filter(o => o.von > 1 && o.ja === o.von).map(o => [o.n, 'Jedes Mal geschafft']), ...w.besser.map(([, n, x]) => [n, x])].filter(([n], i, l) => l.findIndex(y => y[0] === n) === i).slice(0, 4);
+  const offen = b.filter(o => o.von > 1 && o.ja / o.von < .75).sort((x, y) => x.ja / x.von - y.ja / y.von || (y.k === 't') - (x.k === 't')).slice(0, 3), act = o => (o.k === 't' ? `data-act="todo" data-id="${esc(o.a)}"` : o.k === 'a' ? `data-act="area" data-id="${esc(o.a)}"` : o.k === 'g' ? 'data-act="split"' : o.k === 's' ? 'data-act="sleep"' : '');
+  const reihe = o => { const i = `<span class="grow"><span class="t">${esc(o.n)}</span><span class="s num">${`${o.ja} von ${o.von} Tagen`}</span><span class="tipp">${esc(tipp(o))}</span></span>`; return act(o) ? `<button class="row" ${act(o)}>${i}${svgNext()}</button>` : `<div class="row">${i}</div>`; };
+  return `${shHead('Dein Wochenrückblick')}<div class="wr"><p class="pct">${p}<small>%</small></p><p class="big">${kopf}</p><p class="soft">${satz}</p></div>
+  <div><div class="wfeld">${w.voll.map(d => `<span class="f${stufe(wert(d, f || today()))}" role="img" aria-label="${esc(say(d, { weekday: 'long' }))}, ${Math.round(score(d) * 100)} Prozent">${WD[wday(d)]}</span>`).join('')}</div><p class="soft small" style="margin-top:8px">${zeitVon(w.voll)}</p></div>
+  ${gut.length ? `<section><h3>Das lief gut</h3><div class="list flat">${gut.map(([n, x]) => `<div class="row"><span class="tick voll">${svg('check')}</span><span class="grow"><span class="t">${esc(n)}</span><span class="s num">${esc(x)}</span></span></div>`).join('')}</div></section>` : ''}
+  ${offen.length ? `<section><h3>Darauf kommt es jetzt an</h3><div class="list flat">${offen.map(reihe).join('')}</div></section>` : ''}
+  <div class="btns"><button class="btn" data-act="close">Weiter geht’s</button><button class="btn quiet" data-act="zurUebersicht">Alles in der Übersicht</button></div>`;
+}
+// Auf „Heute“: der Stand der letzten Tage in einer Karte
+function wochenKarte() {
+  const w = woche(); if (!w.tage.length) return ''; const { p, diff } = w, b = w.besser[0];
+  const s = diff ? `<span class="${diff > 0 ? 'up' : 'down'}">${Math.abs(diff)} ${Math.abs(diff) === 1 ? 'Punkt' : 'Punkte'} ${diff > 0 ? 'mehr' : 'weniger'}</span> als davor` : diff === 0 ? 'Gleich stark wie davor' : 'Dein Schnitt bisher';
+  return `<button class="card wkarte" data-act="woche"><span class="ring" style="--p:${p}" aria-hidden="true"></span><span class="grow"><span class="t"><strong class="num">${p}${'\u00a0%'}</strong> ${w.tage.length < 7 ? 'seit deinem Start' : 'in den letzten 7 Tagen'}</span><span class="s">${b ? `<span class="up">Besser:</span> ${esc(b[1])}, ${esc(b[2])}` : s}</span></span>${svgNext()}</button>`;
+}
+// Nach je sieben Tagen einmal zeigen
+function wochenFeier() {
+  if (S.mode === 'dead' || $('#stage').open || $('#sheet').open || U.tab !== 'heute' || document.activeElement?.matches?.('input,textarea')) return;
+  const a = anfang(); if (!a) return; const n = Math.floor((Math.round((asDate(today()) - asDate(a)) / 864e5)) / 7); if (n < 1) return;
+  const ende = plus(a, n * 7 - 1), was = S.items.get(PLAY)?.wo; if (was && was >= ende) return;
+  put(PLAY, { k: 'game', wo: ende }); buzz(); openSheet('woche', ende);
+}
