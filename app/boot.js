@@ -6,7 +6,7 @@
   if (!l) l = /^de\b/i.test(navigator.language || 'de') ? 'de' : 'en';
   document.documentElement.lang = l; const en = l === 'en';
   if (en) { document.getElementById('nav').setAttribute('aria-label', 'Sections'); document.querySelector('.wait').textContent = 'Loading your data'; }
-  for (const f of ['core', 'level', 'games', 'clips*', 'ideas', 'prog', 'sprachen*', 'kurs-ar*', 'course', 'uebersicht', 'plan', 'leser', 'app']) {
+  for (const f of ['core', 'level', 'games', 'clips*', 'ideas', 'prog', 'sprachen*', 'kurs-ar*', 'course', 'uebersicht', 'plan', 'epub', 'leser', 'app']) {
     const s = document.createElement('script'); s.async = false; s.src = f.endsWith('*') ? f.slice(0, -1) + '.js' : (en ? 'en/' : '') + f + '.js'; document.body.append(s);
   }
 })();

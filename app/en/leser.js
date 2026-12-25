@@ -1,7 +1,7 @@
 // Erzeugt aus ../leser.js. Nicht von Hand ändern, sondern i18n/build.mjs laufen lassen
-/* Buchleser: PDFs vom Gerät, höchstens zehn. Lesezeichen, Kapitel, Suche, Text- und Seitenansicht.
+/* Buchleser: PDFs und EPUBs (epub.js) vom Gerät, höchstens zehn. Lesezeichen, Kapitel, Suche, Text- und Seitenansicht.
    buch: {t, pages, at, pdf: Dateikennung, lz: [{p, t, d}], bild: kleines Titelbild}. Die Datei selbst liegt nur auf diesem Gerät. */
-const BUECHER = 10, LESEN = { art: 'seite', rand: true, ton: 'auto', gr: 19 }; let L = null;
+const BUECHER = 10, LESEN = { art: 'seite', rand: true, ton: 'auto', gr: 19, sch: 'sans' }; let L = null;
 try { Object.assign(LESEN, JSON.parse(localStorage.getItem('leser') || '{}')); } catch {}
 const merkLesen = () => { try { localStorage.setItem('leser', JSON.stringify(LESEN)); } catch {} };
 const mitLeser = () => !window.claude;
@@ -29,52 +29,59 @@ function raeumeRegal() {
   else if (window.indexedDB?.databases) indexedDB.databases().then(d => d.some(x => x.name === 'tag-buecher') && regal(s => s.getAllKeys()).then(l => [...new Set(l.map(i => String(i).split('/')[0]))].filter(i => !da.has(i)).forEach(loescheDatei))).catch(() => {});
 }
 
-/* Ein PDF aufnehmen */
+// Woran man das Format erkennt: die ersten Zeichen der Datei
+async function formatVon(id) { const q = await quelle(id), k = new TextDecoder('latin1').decode(await q.get(0, Math.min(q.n, 1024))); return /%PDF/.test(k) ? 'pdf' : k.startsWith('PK\x03\x04') ? 'epub' : ''; }
+/* Ein Buch aufnehmen */
 async function nimmBuch({ id, name }) {
   const fuer = U.ersatz && item(U.ersatz); U.ersatz = null; toast("Preparing your book");
   try {
+    const art = await formatVon(id); if (!art) throw new Error('format');
+    if (art === 'epub') { const e = await epubAufnehmen(id, name); if (fuer) { const { t, ...o } = e; put(fuer.id, { ...o, pdf: id }); } else make('book', { ...e, at: 0, pdf: id, lz: [] }); closeSheet(); go('lernen'); return toast(fuer ? "File restored" : `“${e.t}” is on your shelf`); }
     const d = await oeffnePdf(id), m = await d.getMetadata().catch(() => null), roh = String(m?.info?.Title || '').trim(), datei = String(name || '').replace(/\.pdf$/i, '').replace(/[_]+/g, ' ').trim();
     const t = (roh.length > 3 && !/untitled|microsoft word|^doc\d|\.(docx?|indd|pdf|qxd)$/i.test(roh) ? roh : datei || roh || "book").slice(0, 120), s = await d.getPage(1), v = s.getViewport({ scale: 1 }), c = document.createElement('canvas'), vp = s.getViewport({ scale: 168 / v.width }); c.width = 168; c.height = Math.min(260, Math.round(vp.height));
     let bild = ''; try { await s.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise; bild = c.toDataURL('image/jpeg', .72); if (bild.length > 40000) bild = ''; } catch {}
     const n = d.numPages; d.destroy(); let b;
     if (fuer) { put(fuer.id, { pdf: id, pages: n, bild }); b = fuer.id; } else b = make('book', { t, pages: n, at: 0, pdf: id, bild, lz: [] });
     closeSheet(); go('lernen'); toast(fuer ? "File restored" : `“${t}” is on your shelf`); return b;
-  } catch (e) { loescheDatei(id); toast(e?.name === 'PasswordException' ? "This PDF is password-protected" : "This file can’t be opened as a PDF"); }
+  } catch (e) { loescheDatei(id); console.warn(e); toast(e?.name === 'PasswordException' ? "This PDF is password-protected" : e?.message === 'schutz' ? "This e-book is copy-protected and can only be read in the store’s app" : "This file isn’t a readable PDF or EPUB"); }
 }
-window.onBuch = o => { if (o?.id) nimmBuch(o); else toast(o?.f === 'voll' ? "Not enough free storage for this" : "This file can’t be opened as a PDF"); };
-async function nimmDatei(f) { const id = uid(); try { if (!/%PDF/.test(new TextDecoder('latin1').decode(await f.slice(0, 1024).arrayBuffer()))) return onBuch({}); for (let i = 0; i * STUECK < f.size; i++) { const d = await f.slice(i * STUECK, (i + 1) * STUECK).arrayBuffer(); await regal(s => s.put(d, `${id}/${i}`)); } await regal(s => s.put({ n: f.size }, id)); } catch { loescheDatei(id); return onBuch({ f: 'voll' }); } nimmBuch({ id, name: f.name }); }
+window.onBuch = o => { if (o?.id) nimmBuch(o); else toast(o?.f === 'voll' ? "Not enough free storage for this" : "This file isn’t a readable PDF or EPUB"); };
+async function nimmDatei(f) { const id = uid(); try { for (let i = 0; i * STUECK < f.size; i++) { const d = await f.slice(i * STUECK, (i + 1) * STUECK).arrayBuffer(); await regal(s => s.put(d, `${id}/${i}`)); } await regal(s => s.put({ n: f.size }, id)); } catch { loescheDatei(id); return onBuch({ f: 'voll' }); } nimmBuch({ id, name: f.name }); }
 document.addEventListener('change', e => { if (e.target.id === 'pdffile' && e.target.files[0]) nimmDatei(e.target.files[0]); });
 
 /* Regal auf „Lernen“ */
 function regalKarte() {
   if (!mitLeser()) return ''; const l = pdfs().sort((a, b) => (b.zul || b.ord || 0) - (a.zul || a.ord || 0));
-  return `<section><div class="head"><h2>Your shelf</h2>${l.length ? `<span class="soft num">${l.length} of ${BUECHER}</span>${iconBtn('edit', "Edit shelf", 'data-act="regal"')}` : ''}</div>${l.length ? `<div class="regal">${l.map(b => `<button data-act="lies" data-id="${esc(b.id)}"><span class="cover">${b.bild ? `<img src="${esc(b.bild)}" alt="">` : `<span>${esc(b.t)}</span>`}</span><span class="t">${esc(b.t)}</span><span class="s num">${b.doneOn ? "Finished" : b.at ? `${Math.round(b.at / (b.pages || 1) * 100)}%` : "New"}</span></button>`).join('')}</div>` : "<p class=\"soft\">Read your books right here. Add a PDF, set bookmarks and pick up where you left off. Pages you read count automatically.</p>"}
-  <button class="btn two-tone" data-act="neuPdf">Add PDF</button><input id="pdffile" type="file" accept="application/pdf,.pdf" hidden></section>`;
+  return `<section><div class="head"><h2>Your shelf</h2>${l.length ? `<span class="soft num">${l.length} of ${BUECHER}</span>${iconBtn('edit', "Edit shelf", 'data-act="regal"')}` : ''}</div>${l.length ? `<div class="regal">${l.map(b => `<button data-act="lies" data-id="${esc(b.id)}"><span class="cover">${b.bild ? `<img src="${esc(b.bild)}" alt="">` : `<span>${esc(b.t)}</span>`}</span><span class="t">${esc(b.t)}</span><span class="s num">${b.doneOn ? "Finished" : b.at ? `${Math.round(b.at / (b.pages || 1) * 100)}%` : "New"}</span></button>`).join('')}</div>` : "<p class=\"soft\">Read your books right here. Add a PDF or EPUB, set bookmarks and pick up where you left off. Pages you read count automatically.</p>"}
+  <button class="btn two-tone" data-act="neuPdf">Add book</button>${window.Native?.buch && !Native.datei ? "<button class=\"btn quiet\" data-act=\"apkInfo\">For EPUB: download the new app file</button>" : ''}<input id="pdffile" type="file" accept="application/pdf,application/epub+zip,.pdf,.epub" hidden></section>`;
 }
 
 /* Lesen */
 async function lies(id, seite) {
   const b = item(id); if (!b) return; openStage(b.t); const ich = L = { id, n: b.pages || 1, p: Math.max(1, Math.min(b.pages || 1, seite || b.at || 1)), z: 1, seit: Date.now(), gez: new Set(), rand: {}, lauf: 0 };
-  $('#stage').classList.add('leser'); onLeave = () => { sichereStelle(); ich.doc?.destroy(); ich.weg = true; L = null; $('#stage').classList.remove('leser', 'pur'); window.Native?.wach?.(false); };
+  $('#stage').classList.add('leser'); onLeave = () => { sichereStelle(); ich.doc?.destroy(); ich.weg = true; L = null; $('#stage').classList.remove('leser', 'pur', 'epub'); window.Native?.wach?.(false); };
   $('#stage').innerHTML = `<div class="top">${iconBtn('x', "Close book", 'data-act="quit"')}<strong class="titel">${esc(b.t)}</strong>${iconBtn('suche', "Search in book", 'data-act="leserSuche"')}<span id="lzk"></span></div><div class="play" id="play" tabindex="-1"><p class="wait">Opening book</p></div><div class="unten"><input id="lsr" type="range" min="1" max="${ich.n}" value="${ich.p}" aria-label="Page"><div class="head">${iconBtn('liste', "Contents and bookmarks", 'data-act="leserInhalt"')}<button class="num" id="lsn" data-act="leserSeite"></button><button class="icon aa" data-act="leserAnsicht" aria-label="View">Aa</button></div></div>`;
-  try { ich.doc = await oeffnePdf(b.pdf); } catch (e) { if (L !== ich) return; closeStage(); if (e.message === 'fehlt') return openSheet('buchFehlt', id); return toast("Couldn’t open the book"); }
-  if (ich.weg) return ich.doc.destroy(); ich.n = ich.doc.numPages; ich.p = Math.min(ich.p, ich.n); window.Native?.wach?.(true); put(id, { zul: Date.now() }); leserGesten(); zeigSeite();
+  try { if (b.art === 'epub') await epubStart(ich, b); else ich.doc = await oeffnePdf(b.pdf); } catch (e) { if (L !== ich) return; closeStage(); if (e.message === 'fehlt') return openSheet('buchFehlt', id); return toast("Couldn’t open the book"); }
+  if (ich.weg) return ich.doc.destroy(); ich.n = ich.E ? ich.n : ich.doc.numPages; ich.p = Math.min(ich.p, ich.n); window.Native?.wach?.(true); put(id, { zul: Date.now() }); leserGesten(); if (ich.E) zeigEpub(ich.o); else zeigSeite();
 }
+// Beim E-Book gilt ein Lesezeichen für den Schirm, auf dem seine Stelle steht
+const lzHier = x => (L.E && x.o != null ? L.k != null && x.o >= L.o && x.o < (L.s + 1 < L.sn ? L.E.kap[L.k].ab + zeichenAuf(L, L.s + 1) : L.E.kap[L.k].ab + Math.max(1, L.E.kap[L.k].len)) : x.p === L.p);
 const lzVon = b => (Array.isArray(b?.lz) ? b.lz : []);
 function leserRahmen() {
-  if (!L) return; const an = lzVon(item(L.id)).some(x => x.p === L.p); $('#lzk').innerHTML = iconBtn(an ? 'marke_f' : 'marke', an ? "Remove bookmark" : "Add bookmark", `data-act="lz" aria-pressed="${an}"`); $('#lsn').textContent = `Page ${L.p} of ${L.n}`; $('#lsr').max = L.n; $('#lsr').value = L.p;
+  if (!L) return; const an = lzVon(item(L.id)).some(lzHier); $('#lzk').innerHTML = iconBtn(an ? 'marke_f' : 'marke', an ? "Remove bookmark" : "Add bookmark", `data-act="lz" aria-pressed="${an}"`); $('#lsn').textContent = `Page ${L.p} of ${L.n}`; $('#lsr').max = L.n; $('#lsr').value = L.p;
   const t = LESEN.ton === 'auto' ? (hell() ? 'hell' : 'dunkel') : LESEN.ton; $('#stage').dataset.ton = t;
 }
-function sichereStelle() { if (!L) return; clearTimeout(L.sich); const b = item(L.id); if (b && L.doc && b.at !== L.p) put(L.id, { at: L.p, pages: L.n }); }
+function sichereStelle() { if (!L) return; clearTimeout(L.sich); const b = item(L.id); if (b && L.doc && (b.at !== L.p || (L.E && b.pos !== L.o))) put(L.id, { at: L.p, pages: L.n, ...(L.E ? { pos: L.o } : {}) }); }
+function seitenGelesen(n) { const a = role('lesen'); if (a && /seite|page/i.test(a.unit)) addVal(a.id, n); }
 // Eine Seite zählt, wenn man sie mindestens vier Sekunden offen hatte und dann weiterblättert
 function blaettern(r) {
-  if (!L?.doc) return; const z = L.p + r;
-  if (r === 1 && Date.now() - L.seit > 4000 && !L.gez.has(L.p)) { L.gez.add(L.p); const a = role('lesen'); if (a && /seite|page/i.test(a.unit)) addVal(a.id, 1); }
+  if (!L?.doc) return; if (L.E) return epubBlaettern(r); const z = L.p + r;
+  if (r === 1 && Date.now() - L.seit > 4000 && !L.gez.has(L.p)) { L.gez.add(L.p); seitenGelesen(1); }
   if (z > L.n) { sichereStelle(); if (!item(L.id)?.doneOn) openSheet('leserEnde'); return; } if (z < 1) return; geheZu(z);
 }
-function geheZu(p) { if (!L) return; L.p = Math.max(1, Math.min(L.n, Math.round(p) || 1)); L.seit = Date.now(); clearTimeout(L.sich); L.sich = setTimeout(sichereStelle, 1200); zeigSeite(); }
+function geheZu(p, o) { if (!L) return; if (L.E) return zeigEpub(o ?? Math.min(L.E.n - 1, (Math.max(1, Math.min(L.n, Math.round(p) || 1)) - 1) * ZEICHEN)); L.p = Math.max(1, Math.min(L.n, Math.round(p) || 1)); L.seit = Date.now(); clearTimeout(L.sich); L.sich = setTimeout(sichereStelle, 1200); zeigSeite(); }
 async function zeigSeite() {
-  if (!L?.doc) return; const ich = L, lauf = ++L.lauf, h = $('#play'); leserRahmen(); h.classList.toggle('text', LESEN.art === 'text');
+  if (!L?.doc) return; if (L.E) return zeigEpub(L.o); const ich = L, lauf = ++L.lauf, h = $('#play'); leserRahmen(); h.classList.toggle('text', LESEN.art === 'text');
   try {
     const s = await ich.doc.getPage(ich.p); if (ich.weg || lauf !== ich.lauf) return;
     if (LESEN.art === 'text') { const a = await absaetze(s); if (ich.weg || lauf !== ich.lauf) return; h.style.setProperty('--gr', LESEN.gr + 'px'); h.innerHTML = `<div class="lt">${a.length ? a.map(t => `<p dir="auto">${esc(t)}</p>`).join('') : "<p class=\"soft\">This page has no readable text. Switch to page view with “Aa”.</p>"}</div>`; h.scrollTop = 0; return; }
@@ -107,40 +114,44 @@ async function absaetze(s) {
 // Wischen, tippen, zwei Finger
 function leserGesten() {
   const h = $('#play'); let a = null, zw = null, tipp = 0; const ab = (t, u) => Math.hypot(t.clientX - u.clientX, t.clientY - u.clientY);
-  h.addEventListener('touchstart', e => { if (e.touches.length === 2 && LESEN.art === 'seite') { zw = { d: ab(e.touches[0], e.touches[1]), z: L.z, f: 1 }; a = null; } else if (e.touches.length === 1) a = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now(), l: h.scrollLeft }; }, { passive: true });
+  h.addEventListener('touchstart', e => { if (e.touches.length === 2 && LESEN.art === 'seite' && !L.E) { zw = { d: ab(e.touches[0], e.touches[1]), z: L.z, f: 1 }; a = null; } else if (e.touches.length === 1) a = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now(), l: h.scrollLeft }; }, { passive: true });
   h.addEventListener('touchmove', e => { if (!zw || e.touches.length !== 2) return; e.preventDefault(); zw.f = Math.max(1 / zw.z, Math.min(5 / zw.z, ab(e.touches[0], e.touches[1]) / zw.d)); const w = h.querySelector('.lb'); if (w) w.style.transform = `scale(${zw.f})`; }, { passive: false });
-  h.addEventListener('touchend', e => { if (zw) { if (e.touches.length) return; L.z = Math.round(zw.z * zw.f * 100) / 100; if (L.z < 1.08) L.z = 1; zw = null; tipp = Date.now(); return zeigSeite(); } if (!a) return; const x = e.changedTouches[0].clientX - a.x, y = e.changedTouches[0].clientY - a.y, s = a; a = null; if (Date.now() - s.t < 700 && Math.abs(x) > 48 && Math.abs(x) > Math.abs(y) * 1.4 && (L.z === 1 || h.scrollLeft === s.l)) { tipp = Date.now(); blaettern(x < 0 ? 1 : -1); } });
-  h.addEventListener('click', e => { if (Date.now() - tipp < 350 || String(getSelection())) return; const x = e.clientX / innerWidth; if (x < .24) blaettern(-1); else if (x > .76) blaettern(1); else { $('#stage').classList.toggle('pur'); } });
+  h.addEventListener('touchend', e => { if (zw) { if (e.touches.length) return; L.z = Math.round(zw.z * zw.f * 100) / 100; if (L.z < 1.08) L.z = 1; zw = null; tipp = Date.now(); return zeigSeite(); } if (!a) return; const x = e.changedTouches[0].clientX - a.x, y = e.changedTouches[0].clientY - a.y, s = a; a = null; if (Date.now() - s.t < 700 && Math.abs(x) > 48 && Math.abs(x) > Math.abs(y) * 1.4 && (L.z === 1 || h.scrollLeft === s.l)) { tipp = Date.now(); blaettern((x < 0) !== !!L.E?.rtl ? 1 : -1); } });
+  h.addEventListener('click', e => { if (Date.now() - tipp < 350 || String(getSelection()) || e.target.closest('[data-act]')) return; let x = e.clientX / innerWidth; if (L.E?.rtl) x = 1 - x; if (x < .24) blaettern(-1); else if (x > .76) blaettern(1); else { $('#stage').classList.toggle('pur'); if (L.E) zeigEpub(L.o); } });
   $('#lsr').addEventListener('input', e => { $('#lsn').textContent = `Page ${e.target.value} of ${L.n}`; }); $('#lsr').addEventListener('change', e => geheZu(+e.target.value));
 }
-document.addEventListener('keydown', e => { if (!L || $('#sheet').open || /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return; const r = { ArrowRight: 1, PageDown: 1, ' ': 1, ArrowLeft: -1, PageUp: -1 }[e.key]; if (r) { e.preventDefault(); blaettern(r); } });
+document.addEventListener('keydown', e => { if (!L || $('#sheet').open || /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return; const r = { ArrowRight: 1, PageDown: 1, ' ': 1, ArrowLeft: -1, PageUp: -1 }[e.key]; if (r) { e.preventDefault(); blaettern(L.E?.rtl && /^Arrow/.test(e.key) ? -r : r); } });
 let dreh = 0; addEventListener('resize', () => { if (L?.doc) { clearTimeout(dreh); dreh = setTimeout(zeigSeite, 200); } });
 
 /* Dialoge im Buch */
+const lzKey = x => String(x.o ?? 's' + x.p);
 const LESERSHEETS = {
   leserInhalt: () => {
-    const b = item(L?.id); if (!b) return ''; const l = [...lzVon(b)].sort((x, y) => x.p - y.p), t = U.inhalt || 'lz';
+    const b = item(L?.id); if (!b) return ''; const l = [...lzVon(b)].sort((x, y) => (x.o ?? x.p) - (y.o ?? y.p)), t = U.inhalt || 'lz';
     if (!L.kap) { L.kap = []; ladeKapitel(L); }
-    return `${shHead("Contents")}<div class="seg">${[['lz', "Bookmarks"], ['kap', "Chapters"]].map(([k, n]) => `<button data-act="inhalt" data-v="${k}" aria-pressed="${t === k}">${n}</button>`).join('')}</div>${t === 'lz' ? (l.length ? `<div class="list flat">${l.map(x => `<div class="row"><button class="grow inrow" data-act="springe" data-p="${x.p}"><span class="grow"><span class="t">${esc(x.t || `Page ${x.p}`)}</span><span class="s num">Page ${x.p}, ${say(x.d, { day: 'numeric', month: 'long' })}</span></span></button>${iconBtn('edit', "Edit note", `data-act="lzNotiz" data-p="${x.p}"`)}</div>`).join('')}</div>` : "<p class=\"soft\">No bookmarks yet. Tap the bookmark at the top right while reading.</p>") : L.kap.length ? `<div class="list flat">${L.kap.map(k => `<button class="row" data-act="springe" data-p="${k.p}" style="padding-inline-start:${16 + k.e * 16}px"><span class="grow t">${esc(k.t)}</span><span class="wert num">${k.p}</span></button>`).join('')}</div>` : `<p class="soft">${L.kapDa ? "This PDF has no table of contents." : "Loading chapters"}</p>`}`;
+    return `${shHead("Contents")}<div class="seg">${[['lz', "Bookmarks"], ['kap', "Chapters"]].map(([k, n]) => `<button data-act="inhalt" data-v="${k}" aria-pressed="${t === k}">${n}</button>`).join('')}</div>${t === 'lz' ? (l.length ? `<div class="list flat">${l.map(x => `<div class="row"><button class="grow inrow" data-act="springe" data-p="${x.p}" data-o="${x.o ?? ''}"><span class="grow"><span class="t">${esc(x.t || `Page ${x.p}`)}</span><span class="s num">Page ${x.p}, ${say(x.d, { day: 'numeric', month: 'long' })}</span></span></button>${iconBtn('edit', "Edit note", `data-act="lzNotiz" data-p="${lzKey(x)}"`)}</div>`).join('')}</div>` : "<p class=\"soft\">No bookmarks yet. Tap the bookmark at the top right while reading.</p>") : L.kap.length ? `<div class="list flat">${L.kap.map(k => `<button class="row" data-act="springe" data-p="${k.p}" data-o="${k.o ?? ''}" style="padding-inline-start:${16 + k.e * 16}px"><span class="grow t">${esc(k.t)}</span><span class="wert num">${k.p}</span></button>`).join('')}</div>` : `<p class="soft">${L.kapDa ? "This book has no table of contents." : "Loading chapters"}</p>`}`;
   },
-  lzNotiz: p => { const x = lzVon(item(L?.id)).find(x => x.p === +p); return x ? `${shHead(`Page ${x.p}`)}<form data-form="lzNotiz" data-id="${x.p}"><label>Bookmark note<textarea id="lz-t" name="t" rows="4" maxlength="500">${esc(x.t)}</textarea></label><button class="btn">Save</button></form><button class="btn bad" data-act="lzWeg" data-p="${x.p}">Remove bookmark</button>` : ''; },
+  lzNotiz: p => { const x = lzVon(item(L?.id)).find(x => lzKey(x) === String(p)); return x ? `${shHead(`Page ${x.p}`)}<form data-form="lzNotiz" data-id="${lzKey(x)}"><label>Bookmark note<textarea id="lz-t" name="t" rows="4" maxlength="500">${esc(x.t)}</textarea></label><button class="btn">Save</button></form><button class="btn bad" data-act="lzWeg" data-p="${lzKey(x)}">Remove bookmark</button>` : ''; },
   leserSuche: () => `${shHead("Search in book")}<form data-form="buchSuche"><input id="bs-q" name="q" type="search" required minlength="2" maxlength="80" aria-label="Search term" placeholder="Word or phrase" value="${esc(L?.q || '')}"><button class="btn">Search</button></form><div id="bs-l">${sucheListe()}</div>`,
   leserSeite: () => `${shHead("Go to page")}<form data-form="buchSeite"><label>Page 1 to ${L?.n}<input id="bs-p" name="p" inputmode="numeric" required autocomplete="off" value="${L?.p}"></label><button class="btn">Open</button></form>`,
-  leserAnsicht: () => { const w = (k, v, n) => `<button data-act="lesAn" data-k="${k}" data-v="${v}" aria-pressed="${String(LESEN[k]) === String(v)}">${n}</button>`; return `${shHead("View")}<div class="seg">${w('art', 'seite', "Page")}${w('art', 'text', 'Text')}</div><p class="soft small">${LESEN.art === 'text' ? "The page’s text in your font size. Switch to page view for images and tables." : "The page as printed. Pinch to zoom in."}</p>
-    ${LESEN.art === 'text' ? `<h3>Font size</h3><div class="stufen"><button data-act="lesGr" data-v="-1" aria-label="Smaller" ${LESEN.gr > 14 ? '' : 'disabled'}>−</button><p><strong>${LESEN.gr}</strong></p><button data-act="lesGr" data-v="1" aria-label="Larger" ${LESEN.gr < 34 ? '' : 'disabled'}>+</button></div>` : `<div class="list flat"><button class="row opt" data-act="lesAn" data-k="rand" data-v="${!LESEN.rand}" aria-pressed="${LESEN.rand}"><span class="grow"><span class="t">Crop margins</span><span class="s">This makes the text larger</span></span><span class="tick">${svg('check')}</span></button></div>`}
-    <h3>Colour</h3><div class="seg">${w('ton', 'auto', 'System')}${w('ton', 'hell', "Light")}${w('ton', 'sepia', 'Sepia')}${w('ton', 'dunkel', "Dark")}</div>`; },
+  leserAnsicht: () => { const w = (k, v, n) => `<button data-act="lesAn" data-k="${k}" data-v="${v}" aria-pressed="${String(LESEN[k]) === String(v)}">${n}</button>`; const farbe = `<h3>Colour</h3><div class="seg">${w('ton', 'auto', 'System')}${w('ton', 'hell', "Light")}${w('ton', 'sepia', 'Sepia')}${w('ton', 'dunkel', "Dark")}</div>`, groesse = `<h3>Font size</h3><div class="stufen"><button data-act="lesGr" data-v="-1" aria-label="Smaller" ${LESEN.gr > 14 ? '' : 'disabled'}>−</button><p><strong>${LESEN.gr}</strong></p><button data-act="lesGr" data-v="1" aria-label="Larger" ${LESEN.gr < 34 ? '' : 'disabled'}>+</button></div>`;
+    if (L?.E) return `${shHead("View")}${groesse}<h3>Typeface</h3><div class="seg">${w('sch', 'sans', 'Modern')}${w('sch', 'serif', "Classic")}</div>${farbe}`;
+    return `${shHead("View")}<div class="seg">${w('art', 'seite', "Page")}${w('art', 'text', 'Text')}</div><p class="soft small">${LESEN.art === 'text' ? "The page’s text in your font size. Switch to page view for images and tables." : "The page as printed. Pinch to zoom in."}</p>
+    ${LESEN.art === 'text' ? groesse : `<div class="list flat"><button class="row opt" data-act="lesAn" data-k="rand" data-v="${!LESEN.rand}" aria-pressed="${LESEN.rand}"><span class="grow"><span class="t">Crop margins</span><span class="s">This makes the text larger</span></span><span class="tick">${svg('check')}</span></button></div>`}${farbe}`; },
   leserEnde: () => `${shHead("That was the last page")}<p>Great. Have you finished the book?</p><div class="btns"><button class="btn" data-act="leserFertig">Finished reading</button><button class="btn quiet" data-act="close">Not yet</button></div>`,
-  buchFehlt: id => `${shHead("The file is missing")}<p>“${esc(item(id)?.t)}” is no longer on this device. PDFs are not part of the backup. Choose the file again; your bookmarks and your place are still here.</p><button class="btn" data-act="neuPdf" data-id="${esc(id)}">Choose PDF</button>`
+  buchFehlt: id => `${shHead("The file is missing")}<p>“${esc(item(id)?.t)}” is no longer on this device. Books are not part of the backup. Choose the file again; your bookmarks and your place are still here.</p><button class="btn" data-act="neuPdf" data-id="${esc(id)}">Choose file</button>`
 };
 async function ladeKapitel(ich) {
+  if (ich.E) { ich.kap = await epubKapitel(ich.E).catch(() => []); ich.kapDa = true; if (L === ich && U.sheet?.[0] === 'leserInhalt') openSheet2('leserInhalt'); return; }
   const o = await ich.doc.getOutline().catch(() => null), l = [];
   const geh = async (k, e) => { for (const x of k || []) { if (l.length > 400) return; try { const z = typeof x.dest === 'string' ? await ich.doc.getDestination(x.dest) : x.dest; if (z) l.push({ t: x.title.trim() || '…', e: Math.min(e, 3), p: (typeof z[0] === 'object' ? await ich.doc.getPageIndex(z[0]) : +z[0]) + 1 }); } catch {} await geh(x.items, e + 1); } };
   await geh(o, 0); ich.kap = l; ich.kapDa = true; if (L === ich && U.sheet?.[0] === 'leserInhalt') openSheet2('leserInhalt');
 }
-const sucheListe = () => (!L?.treffer ? '' : `${L.treffer.length ? `<div class="list flat">${L.treffer.map(x => `<button class="row" data-act="springe" data-p="${x.p}"><span class="grow"><span class="s num">Page ${x.p}</span><span class="t" dir="auto">${esc(x.a)}<mark>${esc(x.m)}</mark>${esc(x.b)}</span></span></button>`).join('')}</div>` : ''}<p class="soft small" role="status">${L.sucht ? `Searching, page ${L.sucht} of ${L.n}` : L.treffer.length >= 60 ? "First 60 results" : L.treffer.length ? `${L.treffer.length} results` : "Nothing found"}</p>`);
+const sucheListe = () => (!L?.treffer ? '' : `${L.treffer.length ? `<div class="list flat">${L.treffer.map(x => `<button class="row" data-act="springe" data-p="${x.p}" data-o="${x.o ?? ''}"><span class="grow"><span class="s num">Page ${x.p}</span><span class="t" dir="auto">${esc(x.a)}<mark>${esc(x.m)}</mark>${esc(x.b)}</span></span></button>`).join('')}</div>` : ''}<p class="soft small" role="status">${L.sucht ? `Searching, page ${L.sucht} of ${L.n}` : L.treffer.length >= 60 ? "First 60 results" : L.treffer.length ? `${L.treffer.length} results` : "Nothing found"}</p>`);
 async function sucheImBuch(q) {
   const ich = L, lauf = (L.sl = (L.sl || 0) + 1), k = q.toLowerCase(); ich.q = q; ich.treffer = []; const zeig = () => { const e = $('#bs-l'); if (e && L === ich) e.innerHTML = sucheListe(); };
-  for (let p = 1; p <= ich.n && ich.treffer.length < 60; p++) {
+  if (ich.E) { await epubSuche(ich, k, ich.treffer, p => { ich.sucht = p; zeig(); return ich.weg || ich.sl !== lauf; }); if (ich.weg || ich.sl !== lauf) return; }
+  else for (let p = 1; p <= ich.n && ich.treffer.length < 60; p++) {
     if (ich.weg || ich.sl !== lauf) return; ich.sucht = p; if (p % 8 === 1) zeig();
     try { ich.txt ||= {}; const t = (ich.txt[p] ||= (await absaetze(await ich.doc.getPage(p))).join(' ')), u = t.toLowerCase(); for (let i = u.indexOf(k), n = 0; i >= 0 && n < 5 && ich.treffer.length < 60; i = u.indexOf(k, i + k.length), n++) ich.treffer.push({ p, a: (i > 40 ? '…' : '') + t.slice(Math.max(0, i - 40), i), m: t.slice(i, i + k.length), b: t.slice(i + k.length, i + k.length + 60) + (t.length > i + k.length + 60 ? '…' : '') }); } catch {}
   }
@@ -149,18 +160,18 @@ async function sucheImBuch(q) {
 const LESEACT = {
   lies: d => { const b = item(d.id); if (b) lies(d.id); },
   neuPdf: d => {
-    if (!d.id && pdfs().length >= BUECHER) return toast("Your shelf is full. It holds ten books, so delete one first."); if (window.Native && !Native.buch) return openSheet('apkInfo'); U.ersatz = d.id || null; if (window.Native) return Native.buch();
-    let f = $('#pdffile'); if (!f) { f = document.createElement('input'); f.type = 'file'; f.id = 'pdffile'; f.accept = 'application/pdf,.pdf'; f.hidden = true; document.body.append(f); } f.value = ''; f.click();
+    if (!d.id && pdfs().length >= BUECHER) return toast("Your shelf is full. It holds ten books, so delete one first."); if (window.Native && !Native.buch) return openSheet('apkInfo'); U.ersatz = d.id || null; if (window.Native) return Native.datei ? Native.datei() : Native.buch();
+    let f = $('#pdffile'); if (!f) { f = document.createElement('input'); f.type = 'file'; f.id = 'pdffile'; f.accept = 'application/pdf,application/epub+zip,.pdf,.epub'; f.hidden = true; document.body.append(f); } f.value = ''; f.click();
   },
-  lz: () => { const b = item(L.id), l = lzVon(b), da = l.find(x => x.p === L.p), p = L.p; put(L.id, { lz: da ? l.filter(x => x !== da) : [...l, { p, t: '', d: today() }].slice(-300) }); buzz(); leserRahmen(); toast(da ? "Bookmark removed" : `Bookmark on page ${p}`, da ? () => { put(b.id, { lz: [...lzVon(item(b.id)), da] }); leserRahmen(); } : undefined); },
-  lzWeg: d => { put(L.id, { lz: lzVon(item(L.id)).filter(x => x.p !== +d.p) }); leserRahmen(); openSheet('leserInhalt'); }, lzNotiz: d => openSheet('lzNotiz', d.p),
-  inhalt: d => { U.inhalt = d.v; openSheet('leserInhalt'); }, springe: d => { closeSheet(); L.sl = (L.sl || 0) + 1; L.sucht = 0; geheZu(+d.p); },
+  lz: () => { const b = item(L.id), l = lzVon(b), da = l.find(lzHier), p = L.p; put(L.id, { lz: da ? l.filter(x => x !== da) : [...l, { p, t: '', d: today(), ...(L.E ? { o: L.o } : {}) }].slice(-300) }); buzz(); leserRahmen(); toast(da ? "Bookmark removed" : `Bookmark on page ${p}`, da ? () => { put(b.id, { lz: [...lzVon(item(b.id)), da] }); leserRahmen(); } : undefined); },
+  lzWeg: d => { put(L.id, { lz: lzVon(item(L.id)).filter(x => lzKey(x) !== String(d.p)) }); leserRahmen(); openSheet('leserInhalt'); }, lzNotiz: d => openSheet('lzNotiz', d.p),
+  inhalt: d => { U.inhalt = d.v; openSheet('leserInhalt'); }, springe: d => { closeSheet(); L.sl = (L.sl || 0) + 1; L.sucht = 0; geheZu(+d.p, d.o ? +d.o : undefined); }, epubLink: d => epubLink(d.h), apkInfo: () => openSheet('apkInfo'),
   lesAn: d => { LESEN[d.k] = d.k === 'rand' ? d.v === 'true' : d.v; if (d.k !== 'ton') L.z = 1; merkLesen(); L.gezeigt = 0; openSheet2('leserAnsicht'); zeigSeite(); }, lesGr: d => { LESEN.gr = Math.max(14, Math.min(34, LESEN.gr + +d.v * 1)); merkLesen(); openSheet2('leserAnsicht'); zeigSeite(); },
   leserFertig: () => { const id = L.id; closeSheet(); closeStage(); put(id, { doneOn: today(), at: item(id).pages }); toast("Done. The book is now marked as finished."); }
 };
 for (const k of ['leserInhalt', 'leserSuche', 'leserSeite', 'leserAnsicht']) LESEACT[k] = () => openSheet(k);
 const LESEFORM = {
-  lzNotiz: (f, id) => { put(L.id, { lz: lzVon(item(L.id)).map(x => (x.p === +id ? { ...x, t: String(f.t || '').trim().slice(0, 500) } : x)) }); openSheet('leserInhalt'); },
+  lzNotiz: (f, id) => { put(L.id, { lz: lzVon(item(L.id)).map(x => (lzKey(x) === String(id) ? { ...x, t: String(f.t || '').trim().slice(0, 500) } : x)) }); openSheet('leserInhalt'); },
   buchSuche: f => { const q = String(f.q || '').trim(); if (q.length > 1) { document.activeElement?.blur(); sucheImBuch(q); } return false; },
   buchSeite: f => { const p = Math.round(toNum(f.p)); if (!(p >= 1 && p <= L.n)) { toast(`Please enter a page from 1 to ${L.n}`); return false; } closeSheet(); geheZu(p); }
 };
