@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8"><title>TaG testen</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex">
+<meta name="description" content="TaG, Think and Grind: tägliche To-dos, Training, Lernen und Ziele in einer App. Testversion für Android und iPhone.">
+<meta property="og:title" content="TaG testen"><meta property="og:description" content="Deine Tage, sichtbar gemacht. Testversion für Android und iPhone."><meta property="og:image" content="https://abudteach.github.io/tag-app/app/icon-512.png">
+<link rel="icon" href="app/icon-192.png">
+<style>
+@font-face{font-family:Inter;src:url(app/inter.woff2) format("woff2");font-weight:100 900;font-display:swap}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#000);--card:light-dark(#f3f4f7,#1c1c1e);--ink:light-dark(#17181d,#f5f5f7);--soft:light-dark(#5d6170,#a3a3aa);--line:light-dark(#dfe2ec,#343438);--acink:light-dark(#a34f00,#ffa830)}
+*{box-sizing:border-box;margin:0}body{font:17px/1.5 Inter,system-ui,sans-serif;background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased}
+main{max-width:1040px;margin:auto;padding:28px 22px 64px}
+.oben{display:grid;gap:44px;align-items:center;justify-items:center}
+.marke{display:flex;align-items:center;gap:12px;font-weight:600;margin-bottom:36px}.marke img{width:44px;border-radius:11px}
+h1{font-size:clamp(38px,8vw,64px);line-height:1.04;letter-spacing:-.035em;font-weight:700;text-wrap:balance}
+.lead{font-size:20px;color:var(--soft);margin:18px 0 30px;max-width:34ch;text-wrap:pretty}
+.btns{display:grid;gap:12px;max-width:360px}
+.btn{display:block;text-align:center;text-decoration:none;font-weight:600;border-radius:999px;padding:16px 24px;background:#ff9f1a;color:#1f1200}.btn.zwei{background:var(--card);color:var(--ink)}
+.btn:focus-visible,a:focus-visible{outline:3px solid var(--acink);outline-offset:3px}
+.bild{width:min(290px,76vw);height:auto;border-radius:40px;display:block;box-shadow:0 0 0 1px var(--line),0 0 0 9px light-dark(#17181d,#2c2c2e)}
+.wege{display:grid;gap:16px;margin-top:72px}.weg{background:var(--card);border-radius:28px;padding:28px 26px}
+h2{font-size:26px;letter-spacing:-.02em;line-height:1.2;margin-bottom:14px}ol{padding-left:1.25em;display:grid;gap:10px}ol::marker{font-weight:600}.klein{color:var(--soft);font-size:15px;margin-top:16px}
+.gut{margin-top:56px;max-width:60ch}.gut p{color:var(--soft)}.gut p+p{margin-top:12px}a{color:var(--acink)}
+@media(min-width:820px){main{padding-top:56px}.oben{grid-template-columns:1.25fr 1fr;justify-items:start}.oben picture{justify-self:center}.wege{grid-template-columns:1fr 1fr}.weg{padding:34px}}
+</style>
+</head>
+<body><main>
+<div class="oben"><div>
+<p class="marke"><img src="app/icon-192.png" alt="" width="44" height="44">Think and Grind</p>
+<h1>Mach jeden Tag sichtbar</h1>
+<p class="lead">To-dos, Training, Lernen und Ziele in einer App. Du testest sie, bevor sie erscheint.</p>
+<div class="btns"><a class="btn" href="TaG.apk" id="a">Für Android laden</a><a class="btn zwei" href="app/" id="i">Auf dem iPhone öffnen</a></div>
+</div><picture><source srcset="heute-dunkel.webp" media="(prefers-color-scheme:dark)"><img class="bild" src="heute-hell.webp" width="390" height="844" alt="Startseite der App mit den To-dos des Tages"></picture></div>
+<div class="wege">
+<section class="weg"><h2>Android</h2><ol><li>Tippe auf „Für Android laden“ und öffne die Datei.</li><li>Fragt dein Handy nach, erlaube deinem Browser, Apps zu installieren.</li><li>Tippe auf „Installieren“ und öffne TaG.</li></ol><p class="klein">Die Datei ist rund 25 MB groß. Android oder Play Protect kann warnen, weil TaG noch nicht im Play Store ist. Installiere sie nur, wenn du den Link von uns persönlich bekommen hast.</p></section>
+<section class="weg"><h2>iPhone</h2><ol><li>Öffne diese Seite in Safari und tippe auf „Auf dem iPhone öffnen“.</li><li>Tippe auf „Teilen“ und dann auf „Zum Home-Bildschirm“.</li><li>Starte TaG ab jetzt immer über das neue Symbol.</li></ol><p class="klein">Schritte und die Erinnerung am Abend gibt es nur in der Android-App. Am Computer läuft TaG ebenfalls im Browser.</p></section>
+</div>
+<section class="gut"><h2>Gut zu wissen</h2><p>Deine Einträge bleiben auf deinem Gerät. Niemand sonst sieht sie, auch wir nicht. Sichere sie ab und zu unter „Einstellungen“ als Datei, denn während der Testphase kann etwas schiefgehen.</p><p>Neue Versionen kommen von selbst. Aktuell ist Version 8.1. Seite und App liegen bei GitHub, das beim Abruf deine IP-Adresse sieht.</p></section>
+</main>
+<script>if(/iPhone|iPad/.test(navigator.userAgent)){const a=document.getElementById('a'),i=document.getElementById('i');i.className='btn';a.className='btn zwei';i.after(a)}</script>
+</body></html>

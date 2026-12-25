@@ -1,0 +1,1 @@
+{"i": [["lesen", {"k": "area", "n": "Lesen", "unit": "Seiten", "goal": 10, "c": "orange", "role": "lesen", "ord": 1}], ["sprachzeit", {"k": "area", "n": "Sprachen", "unit": "Minuten", "goal": 15, "c": "teal", "role": "arabisch", "ord": 2}], ["schritte", {"k": "area", "n": "Schritte", "unit": "Schritte", "goal": 8000, "c": "green", "role": "schritte", "ord": 3}]], "d": []}
